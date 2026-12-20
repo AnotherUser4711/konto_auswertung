@@ -1,0 +1,151 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{hyperref}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    pdftitle={Strukturierter Plan: Auswertung von Kontoauszügen (CSV)}
+}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\emergencystretch=1.5em
+
+\title{\textbf{Strukturierter Plan: Auswertung von Kontoauszügen (CSV)}}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-2em}
+
+Dieses Dokument fasst die besprochenen Werkzeuge, technischen Besonderheiten von Bank-CSV-Dateien und einen schrittweisen Umsetzungsplan zusammen.
+
+\textbf{Gewählter Startpunkt:} Python (lokal, datenschutzfreundlich, flexibel) -- mit der Option, später je nach Bedarf weitere Werkzeuge aus der Übersicht zu ergänzen.
+
+\section{Übersicht der empfohlenen Werkzeuge \& Ansätze}
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.35}
+\begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.5cm} >{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X @{}}
+\hline
+\textbf{Kategorie} & \textbf{Werkzeug / Sprache} & \textbf{Stärken} & \textbf{Wann sinnvoll?} \\
+\hline
+Allrounder (Start) & Python + \texttt{pandas} & Sehr flexibel, stark bei Text-/Regelverarbeitung, riesiges Ökosystem für Berichte \& Grafiken & Standardwahl für Datenbereinigung, Kategorisierung und wiederverwendbare Auswerteskripte (kleine bis mittlere Datenmengen) \\
+Performance-Upgrade & Python + \texttt{polars} & Deutlich schneller \& speicherschonender als \texttt{pandas}, nutzt alle CPU-Kerne & Wenn viele Jahre an Transaktionen oder sehr große CSV-Dateien ausgewertet werden sollen \\
+SQL-Analyse & DuckDB & Direkte SQL-Abfragen auf CSV-Dateien ohne vorherigen Datenbankimport, extrem schnell & Für komplexe Abfragen/Aggregationen per SQL oder als performante Abfrage-Engine innerhalb von Python \\
+Terminal / Ad-hoc & \texttt{qsv} / \texttt{csvkit} / \texttt{awk} & Schnelle Einzeiler ohne vollständiges Skript & Für kurze Vorab-Checks (Zeilen zählen, Spalten prüfen, schnell filtern/sortieren) \\
+Statistik \& Plots & R (\texttt{tidyverse} / \texttt{data.table}) & Sehr stark bei Statistik und publikationsreifen Diagrammen (\texttt{ggplot2}) & Wenn der Fokus auf statistischen Auswertungen oder besonderen Visualisierungen liegt \\
+Plain-Text Accounting & \texttt{hledger} / \texttt{beancount} & Echte doppelte Buchführung aus Text-/CSV-Importen, langfristig revisionssicher & Als späterer Ausbau für vollständige Vermögens- und Finanzbuchhaltung im Terminal \\
+Fertige lokale Apps & Actual Budget / HomeBank & Grafische Oberfläche, fertige Import-Assistenten und Regel-Engines & Wenn zusätzlich oder alternativ eine fertige UI gewünscht ist \\
+Sichtprüfung & LibreOffice Calc / Excel & Schneller visueller Überblick bei kleinen Dateien & Nur zur schnellen Kontrolle (Vorsicht bei automatischer Datums-/Zahlenumwandlung und fehlender Automatisierung) \\
+\hline
+\end{tabularx}
+\end{table}
+
+\section{Typische Eigenheiten von Bank-CSV-Dateien}
+
+Vor der eigentlichen Auswertung müssen bei deutschen/europäischen Kontoauszügen meist folgende Punkte berücksichtigt werden:
+
+\begin{enumerate}
+    \item \textbf{Zeichensatz (Encoding):} Häufig \texttt{cp1252} / \texttt{latin1} oder \texttt{utf-8-sig} (mit BOM) statt reinem \texttt{utf-8} (wichtig für Umlaute im Verwendungszweck).
+    \item \textbf{Trennzeichen:} Meist Semikolon (\texttt{;}) statt Komma (\texttt{,}).
+    \item \textbf{Zahlenformat:} Deutsches Format mit Tausenderpunkt und Dezimalkomma (\texttt{1.234,56}).
+    \item \textbf{Kopf- und Fußzeilen:} Viele Banken (z.\,B.\ Sparkasse, DKB, ING, Volksbank) stellen Kontometadaten vor die eigentliche Tabelle oder Summenzeilen ans Ende (\texttt{skiprows} / Filterung nötig).
+    \item \textbf{Datumsformat:} Meist \texttt{TT.MM.JJJJ} (\texttt{dayfirst=True}), teils getrennt in \emph{Buchungsdatum} und \emph{Wertstellung (Valuta)}.
+    \item \textbf{Duplikate \& Überlappungen:} Bei regelmäßigen Exporten können sich Zeiträume überschneiden -- eine eindeutige Erkennung doppelter Buchungen (z.\,B.\ über einen Hash aus Datum, Betrag, Empfänger und Verwendungszweck) sollte eingeplant werden.
+    \item \textbf{Rechengenauigkeit:} Für exakte Summen empfiehlt sich entweder die Umrechnung in ganze Cent (\texttt{int}) oder \texttt{Decimal}, um Rundungsabweichungen bei Gleitkommazahlen zu vermeiden.
+\end{enumerate}
+
+\section{Stufenplan für die Umsetzung}
+
+\subsection*{Phase 1: Projektbasis \& Rohdaten-Inspektion (Python)}
+\begin{itemize}
+    \item \textbf{Ziel:} Kontoauszüge reproduzierbar und fehlerfrei einlesen.
+    \item \textbf{Schritte:}
+    \begin{itemize}
+        \item Python-Umgebung aufsetzen (z.\,B.\ \texttt{venv} mit \texttt{pandas}, optional \texttt{openpyxl} für Excel-Export).
+        \item Ordnerstruktur anlegen, sodass Rohdaten strikt von Skripten und Ausgaben getrennt bleiben.
+        \item Bank-spezifischen Parser schreiben (Encoding, Trennzeichen, \texttt{skiprows}, Spaltennamen vereinheitlichen).
+        \item Normalisiertes Datenmodell definieren (z.\,B.\ \texttt{datum}, \texttt{betrag}, \texttt{empfaenger}, \texttt{verwendungszweck}, \texttt{iban}, \texttt{konto}, \texttt{kategorie}).
+        \item Optional vorab im Terminal mit \texttt{head} oder \texttt{qsv}/\texttt{csvkit} einen schnellen Blick auf die Spaltenstruktur werfen.
+    \end{itemize}
+\end{itemize}
+
+\subsection*{Phase 2: Datenbereinigung \& Deduplizierung}
+\begin{itemize}
+    \item \textbf{Ziel:} Saubere, eindeutige Transaktionsbasis über mehrere Export-Dateien hinweg.
+    \item \textbf{Schritte:}
+    \begin{itemize}
+        \item Mehrere CSV-Dateien (z.\,B.\ verschiedene Monate oder Konten) zusammenführen.
+        \item Überlappende Zeiträume automatisch deduplizieren.
+        \item Umbuchungen zwischen eigenen Konten markieren, damit sie Einnahmen/Ausgaben nicht künstlich aufblähen.
+    \end{itemize}
+\end{itemize}
+
+\subsection*{Phase 3: Regelbasierte Kategorisierung}
+\begin{itemize}
+    \item \textbf{Ziel:} Transaktionen automatisch Gruppen zuordnen.
+    \item \textbf{Schritte:}
+    \begin{itemize}
+        \item Externe Regeldatei (z.\,B.\ JSON, YAML oder CSV) statt hartkodierter Regeln im Code anlegen.
+        \item Zuordnung über Stichworte, reguläre Ausdrücke (RegEx) auf Empfänger/\allowbreak Verwendungszweck oder über die IBAN.
+        \item Restkategorie ,,Unbekannt / Prüfen'' ausgeben, um Regeln iterativ zu verfeinern.
+    \end{itemize}
+\end{itemize}
+
+\subsection*{Phase 4: Auswertung \& Berichte}
+\begin{itemize}
+    \item \textbf{Ziel:} Konkrete Erkenntnisse gewinnen.
+    \item \textbf{Mögliche Auswertungen:}
+    \begin{itemize}
+        \item Monatlicher Cashflow (Einnahmen, Ausgaben, Saldo, Sparquote).
+        \item Ausgabenaufschlüsselung nach Kategorien (monatlich \& jährlich).
+        \item Erkennung wiederkehrender Buchungen (Abos, Verträge, Fixkosten).
+        \item Export als übersichtliche Tabelle (Markdown/CSV/Excel) oder Diagramme (\texttt{matplotlib} / \texttt{seaborn} / \texttt{plotly}).
+    \end{itemize}
+\end{itemize}
+
+\subsection*{Phase 5: Optionale Erweiterung durch weitere Werkzeuge}
+Sobald die Python-Basis stabil läuft, lässt sich gezielt eines der alternativen Werkzeuge ergänzen:
+\begin{itemize}
+    \item \textbf{Option A -- DuckDB ergänzen:} Bereinigte Transaktionen als Parquet/CSV speichern und komplexe Ad-hoc-Abfragen per SQL direkt über DuckDB (auch aus Python heraus) fahren.
+    \item \textbf{Option B -- \texttt{polars} statt \texttt{pandas}:} Falls viele Dateien/Jahre zusammenkommen und Geschwindigkeit wichtiger wird.
+    \item \textbf{Option C -- Plain-Text Accounting (\texttt{hledger} / \texttt{beancount}):} Den Python-Parser nutzen, um bereinigte Bankdaten direkt ins Ledger-Format zu konvertieren -- ideal für langfristige doppelte Buchführung (Kontostände, Depots, Schulden).
+    \item \textbf{Option D -- Grafische Oberfläche (Actual Budget / HomeBank):} Die in Python vereinheitlichten/bereinigten CSVs in ein lokales Finanz-Tool importieren, wenn eine interaktive Budget-UI gewünscht ist.
+\end{itemize}
+
+\section{Vorgeschlagene Ordnerstruktur für den Start}
+
+\begin{verbatim}
+finanz-auswertung/
+|-- data/
+|   |-- raw/            # Unveraenderte Original-CSVs der Bank(en)
+|   +-- processed/      # Bereinigte & zusammengefuehrte Daten
+|-- config/
+|   +-- rules.yaml      # Kategorisierungsregeln (Empfaenger / Stichworte / IBAN)
+|-- src/
+|   |-- parser.py       # Einlesen & Normalisieren je Bankformat
+|   |-- categorize.py   # Anwendung der Regeln & Umbuchungs-Erkennung
+|   +-- report.py       # Kennzahlen, Tabellen & Diagramme
+|-- output/             # Generierte Berichte (Excel, CSV, Grafiken)
++-- kontoauswertung-plan.md
+\end{verbatim}
+
+\section{Datenschutz-Hinweis}
+
+\begin{itemize}
+    \item Alle genannten Werkzeuge arbeiten \textbf{vollständig lokal}.
+    \item Falls später Git zur Versionierung genutzt wird, sollten \texttt{data/} und \texttt{output/} konsequent per \texttt{.gitignore} ausgeschlossen werden, damit keine Kontoauszüge versehentlich in Repositories landen.
+\end{itemize}
+
+\end{document}
