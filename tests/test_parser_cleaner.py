@@ -10,7 +10,12 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from src.cleaner import clean_directory, export_cleaning_result
+from src.cleaner import (
+    clean_directory,
+    export_cleaning_result,
+    split_cleaning_result_by_account,
+)
+from src.cli import main as cli_main
 from src.parser import parse_csv_file, unwrap_fiducia_verwendungszweck
 
 
@@ -126,9 +131,25 @@ class ParserAndCleanerTests(unittest.TestCase):
 
             written = export_cleaning_result(res, out_dir, "test")
             self.assertTrue(written["csv"].exists())
+            self.assertTrue(written["actual"].exists())
+            self.assertTrue(written["homebank"].exists())
             self.assertTrue(written["gaps"].exists())
             self.assertTrue(written["xlsx"].exists())
             self.assertTrue(written["report"].exists())
+
+            with written["actual"].open("r", encoding="utf-8") as fh:
+                actual_rows = list(csv.DictReader(fh))
+            self.assertEqual(len(actual_rows), 4)
+            self.assertEqual(list(actual_rows[0].keys()), ["Date", "Payee", "Notes", "Amount"])
+            self.assertEqual(actual_rows[0]["Date"], "2021-01-10")
+            self.assertEqual(actual_rows[0]["Amount"], "-10.00")
+
+            with written["homebank"].open("r", encoding="utf-8") as fh:
+                hb_rows = list(csv.reader(fh, delimiter=";"))
+            self.assertEqual(len(hb_rows), 4)
+            self.assertEqual(len(hb_rows[0]), 8)
+            self.assertEqual(hb_rows[0][0], "10-01-2021")
+            self.assertEqual(hb_rows[0][5], "-10.00")
 
             with written["gaps"].open("r", encoding="utf-8") as fh:
                 gap_rows = list(csv.DictReader(fh))
@@ -147,6 +168,60 @@ class ParserAndCleanerTests(unittest.TestCase):
 
             report = json.loads(written["report"].read_text(encoding="utf-8"))
             self.assertEqual(report["zusammenfassung"]["luecken_anzahl"], 1)
+
+    def test_cli_splits_multiple_accounts_into_per_account_outputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = Path(tmp) / "mixed"
+            out_dir = Path(tmp) / "out"
+            raw_dir.mkdir()
+
+            def _make_legacy(konto_nr: str, rows: str, start: str, end: str) -> str:
+                return (
+                    LEGACY_TEMPLATE.replace('"9999999"', f'"{konto_nr}"')
+                    + "\n"
+                    + rows
+                    + "\n"
+                    + f'"10.01.2021";;;;;;;;;"Anfangssaldo";"EUR";"{start}";"H"\n'
+                    + f'"15.01.2021";;;;;;;;;"Endsaldo";"EUR";"{end}";"H"\n'
+                )
+
+            r_a1 = '"10.01.2021";"10.01.2021";"Erika Muster";"Laden A";"";"DE11111111111111111111";"";"GENODEFF";"Lastschrift A";"";"EUR";"10,00";"S"'
+            r_a2 = '"12.01.2021";"12.01.2021";"Erika Muster";"Laden B";"";"DE11111111111111111111";"";"GENODEFF";"Lastschrift B";"";"EUR";"20,00";"S"'
+            r_b1 = '"11.01.2021";"11.01.2021";"Erika Muster";"Laden C";"";"DE22222222222222222222";"";"GENODEFF";"Lastschrift C";"";"EUR";"5,00";"S"'
+            r_b2 = '"13.01.2021";"13.01.2021";"Erika Muster";"Laden D";"";"DE22222222222222222222";"";"GENODEFF";"Lastschrift D";"";"EUR";"15,00";"S"'
+
+            (raw_dir / "Umsaetze_DE04773657920001111111_2021.01.11.csv").write_text(
+                _make_legacy("1111111", r_a1, "100,00", "90,00"), encoding="cp1252"
+            )
+            (raw_dir / "Umsaetze_DE04773657920001111111_2021.01.15.csv").write_text(
+                _make_legacy("1111111", f"{r_a1}\n{r_a2}", "100,00", "70,00"), encoding="cp1252"
+            )
+            (raw_dir / "Umsaetze_DE04773657920002222222_2021.01.12.csv").write_text(
+                _make_legacy("2222222", r_b1, "200,00", "195,00"), encoding="cp1252"
+            )
+            (raw_dir / "Umsaetze_DE04773657920002222222_2021.01.16.csv").write_text(
+                _make_legacy("2222222", f"{r_b1}\n{r_b2}", "200,00", "180,00"), encoding="cp1252"
+            )
+
+            exit_code = cli_main(["--input", str(raw_dir), "--output-dir", str(out_dir)])
+            self.assertEqual(exit_code, 0)
+
+            csv_a = out_dir / "mixed_DE04773657920001111111_transactions.csv"
+            csv_b = out_dir / "mixed_DE04773657920002222222_transactions.csv"
+            self.assertTrue(csv_a.exists())
+            self.assertTrue(csv_b.exists())
+            self.assertFalse((out_dir / "mixed_transactions.csv").exists())
+
+            with csv_a.open("r", encoding="utf-8") as fh:
+                rows_a = list(csv.DictReader(fh))
+            with csv_b.open("r", encoding="utf-8") as fh:
+                rows_b = list(csv.DictReader(fh))
+            self.assertEqual([r["empfaenger"] for r in rows_a], ["Laden A", "Laden B"])
+            self.assertEqual([r["empfaenger"] for r in rows_b], ["Laden C", "Laden D"])
+
+            res = clean_directory(raw_dir)
+            split = split_cleaning_result_by_account(res)
+            self.assertEqual(sorted(split.keys()), ["DE04773657920001111111", "DE04773657920002222222"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,106 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{hyperref}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    pdftitle={Diskussionspapier: Abfrage-Werkzeug (src/query.py)}
+}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\emergencystretch=1.5em
+
+\title{\textbf{Diskussionspapier: Abfrage-Werkzeug (\texttt{src/query.py})}}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-2em}
+
+\section*{Kontext: Zweistufiger Ansatz}
+\begin{itemize}
+    \item \textbf{Stufe 1 (jetzt):} Schnelle, direkte Auswertungen und Ad-hoc-Abfragen per Skript auf den konsolidierten \texttt{*\_transactions.csv}-Dateien -- ohne Einarbeitungszeit in eine externe Finanz-App.
+    \item \textbf{Stufe 2 (später):} Bei Bedarf Import der bereits erzeugten \texttt{*\_actual.csv} (Actual Budget) oder \texttt{*\_homebank.csv} (HomeBank) ohne doppelte Vorarbeit.
+\end{itemize}
+
+\section{Datenquellen}
+\begin{itemize}
+    \item \textbf{Bereits im Entwurf (\texttt{src/query.py}):}
+    \begin{itemize}
+        \item Einzelne \texttt{*\_transactions.csv}-Dateien oder ganze Ordner (z.\,B.\ \texttt{data/processed/eh}).
+    \end{itemize}
+    \item \textbf{Diskussionspunkt:}
+    \begin{itemize}
+        \item \textbf{Manuelle Bargeld-Datei (\texttt{data/manual/bargeld.csv}) mit einlesen:} Sie hat ein schlankeres Spaltenformat (\texttt{buchungstag,\allowbreak empfaenger,\allowbreak betrag,\allowbreak verwendungszweck,\allowbreak kategorie,\allowbreak konto\_name,\allowbreak waehrung}). Über einen kleinen Adapter könnte \texttt{query} auch Bargeldkäufe gemeinsam mit den Bankkonten auswerten.
+    \end{itemize}
+\end{itemize}
+
+\section{Filter-Optionen}
+\begin{itemize}
+    \item \textbf{Bereits im Entwurf:}
+    \begin{itemize}
+        \item \textbf{Zeitraum:} \texttt{-{}-jahr}, \texttt{-{}-monat} (z.\,B.\ \texttt{2024-03}), \texttt{-{}-von} / \texttt{-{}-bis} (\texttt{YYYY-MM-DD})
+        \item \textbf{Text \& Partner:} \texttt{-{}-suche} (mehrere Begriffe per ODER), \texttt{-{}-partner}, \texttt{-{}-regex}
+        \item \textbf{Betrag \& Richtung:} \texttt{-{}-nur-ausgaben}, \texttt{-{}-nur-einnahmen}, \texttt{-{}-min-abs} (z.\,B.\ alles ab \texttt{100}\,\texteuro), \texttt{-{}-betrag-min} / \texttt{-{}-betrag-max}
+        \item \textbf{Konto:} \texttt{-{}-konto} (Teil der IBAN oder Kontoname)
+    \end{itemize}
+    \item \textbf{Mögliche Erweiterungen für die Praxis:}
+    \begin{enumerate}
+        \item \textbf{\texttt{-{}-exclude} / \texttt{-{}-ohne}:} Bestimmte Begriffe ausschließen (z.\,B.\ \texttt{-{}-suche rewe -{}-ohne getraenke} oder \texttt{-{}-ohne umbuchung}).
+        \item \textbf{UND-Suche vs.\ ODER-Suche:} Aktuell prüft \texttt{-{}-suche A B}, ob \emph{A oder B} vorkommt. Optional könnte man auch \emph{A und B} unterstützen.
+        \item \textbf{\texttt{-{}-ohne-umbuchungen}:} Überträge zwischen eigenen Konten (z.\,B.\ Giro $\leftrightarrow$ Tagesgeld/Sparbuch) automatisch erkennen oder per Keyword/IBAN ausblenden, damit bei mehrkontigen Abfragen Brutto-Einnahmen und -Ausgaben nicht künstlich erhöht werden.
+    \end{enumerate}
+\end{itemize}
+
+\section{Auswertungen \& Gruppierungen (\texorpdfstring{\texttt{-{}-group-by}}{--group-by})}
+\begin{itemize}
+    \item \textbf{Bereits im Entwurf:}
+    \begin{itemize}
+        \item \textbf{Einzelbuchungen:} Tabellarische Ansicht, sortierbar nach Datum (\texttt{-{}-sort datum}), Betrag (\texttt{-{}-sort betrag}) oder Betragshöhe (\texttt{-{}-sort betrag-abs}).
+        \item \textbf{Gruppierungen (\texttt{-{}-group-by}):}
+        \begin{itemize}
+            \item \texttt{monat} / \texttt{jahr}: Anzahl, Einnahmen, Ausgaben und Netto je Zeitraum.
+            \item \texttt{partner}: Gesamtsumme pro Empfänger/Auftraggeber.
+            \item \texttt{konto}: Verteilung je IBAN/Kontoname.
+            \item \texttt{vorgang}: Verteilung nach Buchungsart (Lastschrift, Überweisung, Kartenzahlung, Bargeldabhebung \dots).
+        \end{itemize}
+    \end{itemize}
+    \item \textbf{Optionale Ideen:}
+    \begin{itemize}
+        \item \textbf{Top-N-Auswertung:} z.\,B.\ ,,Top 10 Empfänger'' oder ,,Top 10 größte Einzelausgaben'' (geht bereits über \texttt{-{}-sort} + \texttt{-{}-limit}, könnte aber als Shortcut angeboten werden).
+        \item \textbf{Abo-/Fixkosten-Erkennung:} Partner erkennen, die regelmäßig (z.\,B.\ monatlich/vierteljährlich) mit gleichem oder ähnlichem Betrag abbuchen.
+        \item \textbf{Kategorien-Integration:} Optionales Anwenden von \texttt{config/steuer\_regeln.yaml} (oder einer allgemeinen \texttt{config/kategorien.yaml}), um auch nach Oberbegriffen (z.\,B.\ \emph{Lebensmittel}, \emph{Versicherungen}) gruppieren zu können.
+    \end{itemize}
+\end{itemize}
+
+\section{Bedienung \& Ausgabe}
+\begin{itemize}
+    \item \textbf{Bereits im Entwurf:}
+    \begin{itemize}
+        \item Übersichtliche Terminal-Tabelle mit Zusammenfassungszeile (\emph{Treffer, Einnahmen, Ausgaben, Netto}).
+        \item Optionaler Export als \texttt{.csv} oder \texttt{.xlsx} (\texttt{-{}-export}).
+    \end{itemize}
+    \item \textbf{Diskussionspunkte:}
+    \begin{enumerate}
+        \item \textbf{CLI-Flags vs.\ interaktiver Modus:} Reicht der direkte Aufruf mit Parametern (\texttt{python3 -m src.query ...}), oder ist ein optionaler interaktiver Modus (\texttt{-{}-interaktiv}) sinnvoll, der Jahr, Suchbegriff und Gruppierung Schritt für Schritt abfragt?
+        \item \textbf{Gespeicherte Standardabfragen / Presets:} z.\,B.\ vordefinierte Abfragen in einer kleinen Config oder als Kurzbefehle (etwa \texttt{monatsuebersicht}, \texttt{grosse\_ausgaben}, \texttt{fixkosten}).
+    \end{enumerate}
+\end{itemize}
+
+\section*{Offene Fragen zur Entscheidung}
+\begin{enumerate}
+    \item Soll \texttt{data/manual/bargeld.csv} direkt mit abgefragt werden können?
+    \item Sind \texttt{-{}-ohne} (Ausschlussbegriffe) und \texttt{-{}-ohne-umbuchungen} gewünscht?
+    \item Ist eine Fixkosten-/Abo-Auswertung oder eine allgemeine Kategorien-YAML zusätzlich zur Steuer-YAML sinnvoll?
+    \item Reicht die reine CLI-Steuerung oder ist ein einfacher interaktiver Modus gewünscht?
+\end{enumerate}
+
+\end{document}

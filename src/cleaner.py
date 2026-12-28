@@ -344,6 +344,36 @@ def clean_directory(input_dir: Path) -> CleaningResult:
     )
 
 
+def split_cleaning_result_by_account(result: CleaningResult) -> dict[str, CleaningResult]:
+    """Split a CleaningResult into one CleaningResult per konto_iban."""
+    ibans = sorted(
+        {f["konto_iban"] for f in result.file_summaries if f.get("konto_iban")}
+        | {tx.konto_iban for tx in result.transactions if tx.konto_iban}
+    )
+    per_account: dict[str, CleaningResult] = {}
+    for iban in ibans:
+        acc_files = [f for f in result.file_summaries if f.get("konto_iban") == iban]
+        acc_file_names = {f["datei"] for f in acc_files}
+        acc_txs = [tx for tx in result.transactions if tx.konto_iban == iban]
+        acc_segs = [seg for seg in result.segments if seg.konto_iban == iban]
+        acc_gaps = [gap for gap in result.gaps if gap.konto_iban == iban]
+        acc_warnings = [
+            w for w in result.warnings if any(name in w for name in acc_file_names)
+        ]
+        acc_raw = sum(int(f["roh_transaktionen"]) for f in acc_files)
+        per_account[iban] = CleaningResult(
+            transactions=acc_txs,
+            file_summaries=acc_files,
+            segments=acc_segs,
+            gaps=acc_gaps,
+            warnings=acc_warnings,
+            raw_tx_count=acc_raw,
+            deduped_tx_count=len(acc_txs),
+            duplicate_rows_removed=acc_raw - len(acc_txs),
+        )
+    return per_account
+
+
 def export_cleaning_result(
     result: CleaningResult,
     output_dir: Path,
@@ -352,6 +382,8 @@ def export_cleaning_result(
     """Write cleaned CSV, gaps CSV, Excel workbook, and JSON summary report into output_dir."""
     output_dir.mkdir(parents=True, exist_ok=True)
     csv_path = output_dir / f"{prefix}_transactions.csv"
+    actual_path = output_dir / f"{prefix}_actual.csv"
+    homebank_path = output_dir / f"{prefix}_homebank.csv"
     gaps_path = output_dir / f"{prefix}_luecken.csv"
     xlsx_path = output_dir / f"{prefix}_transactions.xlsx"
     report_path = output_dir / f"{prefix}_report.json"
@@ -412,6 +444,8 @@ def export_cleaning_result(
                 ]
             )
 
+    _write_actual_csv(result.transactions, actual_path)
+    _write_homebank_csv(result.transactions, homebank_path)
     _write_gaps_csv(result.gaps, gaps_path)
     _write_excel(result, headers, xlsx_path)
 
@@ -458,10 +492,86 @@ def export_cleaning_result(
 
     return {
         "csv": csv_path,
+        "actual": actual_path,
+        "homebank": homebank_path,
         "gaps": gaps_path,
         "xlsx": xlsx_path,
         "report": report_path,
     }
+
+
+def _counterparty_name(tx: CleanTransaction) -> str:
+    """Return the external counterparty, avoiding the own account holder name."""
+    ag = " ".join(tx.auftraggeber.split())
+    empf = " ".join(tx.empfaenger.split())
+    konto_name = " ".join(tx.konto_name.split())
+    if ag and konto_name and ag.casefold() == konto_name.casefold() and empf:
+        return empf
+    if empf and konto_name and empf.casefold() == konto_name.casefold() and ag:
+        return ag
+    if tx.betrag < Decimal("0"):
+        return empf or ag
+    return ag or empf
+
+
+def _write_actual_csv(transactions: list[CleanTransaction], actual_path: Path) -> None:
+    """Write a lean 4-column UTF-8 CSV tailored for Actual Budget import."""
+    with actual_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle, delimiter=",", quotechar='"', quoting=csv.QUOTE_MINIMAL)
+        writer.writerow(["Date", "Payee", "Notes", "Amount"])
+        for tx in transactions:
+            notes_parts = [p.strip() for p in (tx.vorgang, tx.verwendungszweck) if p.strip()]
+            writer.writerow(
+                [
+                    tx.buchungstag.isoformat(),
+                    _counterparty_name(tx),
+                    " | ".join(notes_parts),
+                    f"{tx.betrag:.2f}",
+                ]
+            )
+
+
+def _sanitize_hb_field(value: str) -> str:
+    return " ".join(value.replace(";", ",").split())
+
+
+def _homebank_payment_code(vorgang: str) -> int:
+    upper = vorgang.upper()
+    if "LASTSCHRIFT" in upper or "ABBUCHUNG" in upper:
+        return 11
+    if "DAUERAUFTRAG" in upper:
+        return 7
+    if "GAA" in upper or "BAR" in upper or "GELDAUTOMAT" in upper:
+        return 3
+    if "KARTENZAHLUNG" in upper or "GIROCARD" in upper or "EC-" in upper:
+        return 6
+    if "KREDITKARTE" in upper or "VISA" in upper or "MASTERCARD" in upper:
+        return 1
+    if "GUTSCHRIFT" in upper or "ZINS" in upper or "RENTE" in upper or "LOHN" in upper:
+        return 9
+    if "UEBERWEISUNG" in upper or "ÜBERWEISUNG" in upper or "SEPA" in upper:
+        return 8
+    return 0
+
+
+def _write_homebank_csv(transactions: list[CleanTransaction], homebank_path: Path) -> None:
+    """Write transactions in HomeBank's 8-column semicolon CSV format (no header)."""
+    with homebank_path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle, delimiter=";", quotechar='"', quoting=csv.QUOTE_MINIMAL)
+        for tx in transactions:
+            payee = _counterparty_name(tx)
+            writer.writerow(
+                [
+                    tx.buchungstag.strftime("%d-%m-%Y"),
+                    _homebank_payment_code(tx.vorgang),
+                    _sanitize_hb_field(tx.vorgang),
+                    _sanitize_hb_field(payee),
+                    _sanitize_hb_field(tx.verwendungszweck),
+                    f"{tx.betrag:.2f}",
+                    "",
+                    f"seg-{tx.segment_id}",
+                ]
+            )
 
 
 def _write_gaps_csv(gaps: list[BalanceGap], gaps_path: Path) -> None:

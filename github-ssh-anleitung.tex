@@ -1,0 +1,136 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{hyperref}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    pdftitle={Anleitung: GitHub-Push per SSH unter Ubuntu einrichten}
+}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+\emergencystretch=1.5em
+
+\title{\textbf{Anleitung: GitHub-Push per SSH unter Ubuntu einrichten}}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-2em}
+
+Diese Dokumentation fasst alle Schritte zusammen, die notwendig waren, um \texttt{git push} für das Repository \texttt{konto\_auswertung} (\texttt{AnotherUser4711/konto\_auswertung}) unter Ubuntu 26.04.1 LTS einzurichten und ein Hängen des SSH-Agenten zu beheben.
+
+\section{Ausgangssituation}
+
+Beim ersten Push über HTTPS trat folgender Fehler auf:
+
+\begin{verbatim}
+remote: Invalid username or token. Password authentication is not supported for Git operations.
+fatal: Authentication failed for 'https://github.com/AnotherUser4711/konto_auswertung.git/'
+\end{verbatim}
+
+\textbf{Ursache:} GitHub unterstützt bei HTTPS-Git-Operationen kein normales Kontopasswort mehr (erforderlich wäre entweder ein Personal Access Token oder SSH). Gewählt wurde die Einrichtung per \textbf{SSH}.
+
+\section{Schritt-für-Schritt-Einrichtung}
+
+\subsection{Schritt 1: SSH-Schlüsselpaar erstellen}
+Falls noch kein Schlüssel vorhanden ist, ein ED25519-Schlüsselpaar erzeugen (optional mit Passphrase):
+
+\begin{verbatim}
+ssh-keygen -t ed25519
+\end{verbatim}
+
+Dadurch werden zwei Dateien angelegt:
+\begin{itemize}
+    \item \texttt{\textasciitilde/.ssh/id\_ed25519} (privater Schlüssel -- \textbf{niemals} weitergeben)
+    \item \texttt{\textasciitilde/.ssh/id\_ed25519.pub} (öffentlicher Schlüssel)
+\end{itemize}
+
+Den öffentlichen Schlüssel anzeigen und kopieren:
+\begin{verbatim}
+cat ~/.ssh/id_ed25519.pub
+\end{verbatim}
+
+\subsection{Schritt 2: Öffentlichen Schlüssel auf GitHub hinterlegen}
+\begin{enumerate}
+    \item Auf GitHub anmelden.
+    \item Navigieren zu: \textbf{Settings $\rightarrow$ SSH and GPG keys $\rightarrow$ New SSH key}.
+    \item Einen Titel vergeben (z.\,B. \texttt{Ubuntu-Desktop}) und den Inhalt von \texttt{\textasciitilde/.ssh/id\_ed25519.pub} einfügen.
+    \item Mit \textbf{Add SSH key} speichern.
+\end{enumerate}
+
+\subsection{Schritt 3: Git-Remote von HTTPS auf SSH umstellen}
+Im Projektverzeichnis \texttt{/home/install/dev/konto\_auswertung}:
+
+\begin{verbatim}
+git remote set-url origin git@github.com:AnotherUser4711/konto_auswertung.git
+\end{verbatim}
+
+Prüfen mit:
+\begin{verbatim}
+git remote -v
+\end{verbatim}
+
+Beim ersten Verbindungsaufbau fragt \texttt{ssh} nach der Bestätigung des GitHub-Host-Keys (\textit{Are you sure you want to continue connecting?}). Mit \texttt{yes} bestätigen -- der Schlüssel wird in \texttt{\textasciitilde/.ssh/known\_hosts} gespeichert.
+
+\section{Fehlerbehebung: \texttt{git push} hängt nach \texttt{known\_hosts}}
+
+\subsection{Diagnose}
+Nach der Umstellung auf SSH blieb \texttt{git push -u origin main} nach der \texttt{known\_hosts}-Meldung ohne Ausgabe hängen. Die detaillierte Prüfung mit:
+
+\begin{verbatim}
+ssh -vT git@github.com
+\end{verbatim}
+
+zeigte als letzte Zeile:
+\begin{verbatim}
+debug1: Offering public key: /home/install/.ssh/id_ed25519 ED25519 ... agent
+debug1: Server accepts key: /home/install/.ssh/id_ed25519 ED25519 ... agent
+\end{verbatim}
+
+\textbf{Ursache:} GitHub hat den Schlüssel akzeptiert, aber der lokale Ubuntu-SSH-Agent (\texttt{agent}, z.\,B. Desktop-Keyring) blockierte bei der Signatur bzw. bei der Passphrase-Abfrage.
+
+\subsection{Gegenprobe ohne SSH-Agent}
+\begin{verbatim}
+SSH_AUTH_SOCK="" ssh -T git@github.com
+\end{verbatim}
+
+Ergebnis: Das Terminal fragte direkt nach der Passphrase (\texttt{Enter passphrase for key '/home/install/.ssh/id\_ed25519':}) und meldete anschließend:
+\begin{verbatim}
+Hi AnotherUser4711! You've successfully authenticated, but GitHub does not provide shell access.
+\end{verbatim}
+
+\section{Dauerhafte Konfiguration (\texttt{\textasciitilde/.ssh/config})}
+
+Damit \texttt{SSH\_AUTH\_SOCK=""} nicht bei jedem Git-Befehl nötig ist, wird der SSH-Agent für GitHub in \texttt{\textasciitilde/.ssh/config} deaktiviert:
+
+\begin{verbatim}
+cat <<'EOF' >> ~/.ssh/config
+Host github.com
+  IdentityFile ~/.ssh/id_ed25519
+  IdentityAgent none
+EOF
+chmod 600 ~/.ssh/config
+\end{verbatim}
+
+\textit{(Die Berechtigung \texttt{600} ist wichtig, da \texttt{ssh} unsichere Dateirechte auf \texttt{\textasciitilde/.ssh/config} ablehnt.)}
+
+\section{Repository hochladen (\texttt{git push})}
+
+Anschließend funktioniert der Upload direkt über:
+
+\begin{verbatim}
+git push -u origin main
+\end{verbatim}
+
+Dabei wird im Terminal die Passphrase des Schlüssels \texttt{\textasciitilde/.ssh/id\_ed25519} abgefragt.
+
+\textbf{Datenschutz-Hinweis:} Über \texttt{.gitignore} sind \texttt{data/} und \texttt{output/} ausgeschlossen, sodass lokale Kontoauszüge, bereinigte CSV/Excel-Dateien und manuelle Bargeld-Listen beim Push \textbf{nicht} auf GitHub hochgeladen werden.
+
+\end{document}

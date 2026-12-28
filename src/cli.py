@@ -5,7 +5,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from src.cleaner import clean_directory, export_cleaning_result
+from src.cleaner import (
+    clean_directory,
+    export_cleaning_result,
+    split_cleaning_result_by_account,
+)
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -29,6 +33,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Output filename prefix (default: name of input directory).",
     )
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument(
+        "--split-by-account",
+        action="store_true",
+        help="Write separate output files per IBAN even if only one account is present.",
+    )
+    mode_group.add_argument(
+        "--combine",
+        action="store_true",
+        help="Write one combined output set even if multiple accounts are present.",
+    )
     return parser
 
 
@@ -40,7 +55,17 @@ def main(argv: list[str] | None = None) -> int:
 
     prefix = args.prefix or input_dir.name
     result = clean_directory(input_dir)
-    written = export_cleaning_result(result, args.output_dir, prefix)
+    per_account = split_cleaning_result_by_account(result)
+    should_split = args.split_by_account or (len(per_account) > 1 and not args.combine)
+
+    if should_split and per_account:
+        written: dict[str, Path] = {}
+        for iban, acc_result in per_account.items():
+            acc_written = export_cleaning_result(acc_result, args.output_dir, f"{prefix}_{iban}")
+            for kind, path in acc_written.items():
+                written[f"{iban}.{kind}"] = path
+    else:
+        written = export_cleaning_result(result, args.output_dir, prefix)
 
     print(f"Input directory: {input_dir}")
     print(f"Files processed: {len(result.file_summaries)}")

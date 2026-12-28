@@ -1,0 +1,129 @@
+# Regelkonfiguration für den Steuer-Filter (src/tax_filter.py)
+#
+# Hinweise zur Bearbeitung:
+# - Begriffe werden unabhängig von Groß-/Kleinschreibung in den Feldern
+#   empfaenger, auftraggeber, verwendungszweck und vorgang gesucht.
+# - "richtung": "ausgabe" (nur betrag < 0), "einnahme" (betrag > 0) oder "alle".
+# - Optional können "ibans" (Gegenkonto-IBANs) oder "regex" (reguläre Ausdrücke)
+#   ergänzt werden.
+# - Die erste passende Regel gewinnt (Reihenfolge von oben nach unten).
+
+einstellungen:
+  # Nicht zugeordnete Ausgaben ab diesem Betrag (in EUR) landen im Blatt
+  # "Grosse_Ausgaben_Pruefen", damit nichts Wichtiges übersehen wird.
+  schwellenwert_pruefung_eur: 100.00
+
+  # Buchungen mit diesen Begriffen werden bei der Prüfung ignoriert (z. B. eigene Umbuchungen)
+  ausschluss_begriffe:
+    - "umbuchung"
+    - "übertrag"
+    - "uebertrag"
+    - "eigenübertrag"
+
+regeln:
+  - kategorie: "Handwerkerleistungen (§ 35a)"
+    richtung: "ausgabe"
+    begriffe:
+      - "schornsteinfeger"
+      - "heizung"
+      - "sanitär"
+      - "sanitaer"
+      - "elektro"
+      - "elektriker"
+      - "maler"
+      - "dachdecker"
+      - "klempner"
+      - "installateur"
+      - "tischler"
+      - "schreiner"
+      - "wartung"
+      - "reparatur"
+      - "handwerker"
+
+  - kategorie: "Haushaltsnahe Dienstleistungen (§ 35a)"
+    richtung: "ausgabe"
+    begriffe:
+      - "reinigung"
+      - "gebäudereinigung"
+      - "gebaeudereinigung"
+      - "garten"
+      - "gartenpflege"
+      - "hausmeister"
+      - "winterdienst"
+      - "pflege"
+      - "haushaltshilfe"
+
+  - kategorie: "Spenden & Mitgliedsbeiträge"
+    richtung: "ausgabe"
+    begriffe:
+      - "spende"
+      - "rotes kreuz"
+      - "drk"
+      - "caritas"
+      - "diakonie"
+      - "unicef"
+      - "nabu"
+      - "wwf"
+      - "förderverein"
+      - "foerderverein"
+      - "stiftung"
+      - "gemeinnützig"
+      - "gemeinnuetzig"
+
+  - kategorie: "Vorsorge & Versicherungen"
+    richtung: "ausgabe"
+    begriffe:
+      - "versicherung"
+      - "krankenversicherung"
+      - "haftpflicht"
+      - "unfallversicherung"
+      - "riester"
+      - "rürup"
+      - "ruerup"
+      - "berufsunfähigkeit"
+      - "berufsunfaehigkeit"
+      - "allianz"
+      - "huk"
+      - "debeka"
+      - "ergo"
+      - "axa"
+      - "signal iduna"
+
+  - kategorie: "Gesundheitskosten"
+    richtung: "ausgabe"
+    begriffe:
+      - "apotheke"
+      - "arzt"
+      - "zahnarzt"
+      - "facharzt"
+      - "klinik"
+      - "krankenhaus"
+      - "physiotherapie"
+      - "optiker"
+      - "brille"
+      - "hörgerät"
+      - "hoergeraet"
+      - "sanitätshaus"
+      - "sanitaetshaus"
+
+  - kategorie: "Werbungskosten & Arbeitsmittel"
+    richtung: "ausgabe"
+    begriffe:
+      - "fachbuch"
+      - "fachliteratur"
+      - "fortbildung"
+      - "seminar"
+      - "gewerkschaft"
+      - "berufsverband"
+      - "steuerberater"
+      - "lohnsteuerhilfe"
+
+  - kategorie: "Steuern & Abgaben"
+    richtung: "alle"
+    begriffe:
+      - "finanzamt"
+      - "finanzkasse"
+      - "bundeskasse"
+      - "grundsteuer"
+      - "einkommensteuer"
+      - "vorauszahlung"
