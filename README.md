@@ -102,9 +102,79 @@ Erzeugt werden `steuer_<jahr>.xlsx` (Blätter `Zusammenfassung`, `Steuer_Buchung
 
 ---
 
-## 8. Tests ausführen
+## 8. Partner-Abfrage (`src.skateboard`)
 
-Zur Überprüfung von Parser, Deduplizierung, Lückenerkennung und Kontenaufteilung:
+Mit `src/skateboard.py` lassen sich alle eindeutigen Buchungspartner aus konsolidierten `*_transactions.csv`-Dateien auflisten oder gezielt Buchungen eines Partners durchsuchen (die Partner-Erkennung berücksichtigt automatisch sowohl das alte Fiducia- als auch das neue Atruvia-Format):
+
+```bash
+cd /home/install/dev/konto_auswertung
+
+# Alle Buchungspartner 2024 sortiert nach Gesamtsumme anzeigen
+python3 -m src.skateboard --input data/processed/eh --jahr 2024 --sort summe
+
+# Nur eindeutige Partnernamen ausgeben und als Textliste speichern
+python3 -m src.skateboard --input data/processed/eh --unique --export output/partner.txt
+
+# Einzelbuchungen zu einem bestimmten Partner (Teilstring, case-insensitive) anzeigen
+python3 -m src.skateboard --input data/processed/eh --partner "rewe" --nur-ausgaben
+```
+
+| Option | Pflicht? | Standardwert | Beschreibung |
+|---|---|---|---|
+| `--input <PFAD ...>` | **Ja** | – | Eine oder mehrere `*_transactions.csv`-Dateien oder Ordner (durchsucht automatisch alle `*_transactions.csv`). |
+| `--jahr <YYYY>` | Nein | Alle Jahre | Filter auf ein Buchungsjahr (z. B. `2024`). |
+| `--nur-ausgaben` | Nein | Aus | Berücksichtigt nur Ausgaben (`betrag < 0`). |
+| `--sort {name,anzahl,summe}` | Nein | `name` | Sortierreihenfolge der Partner-Übersicht. |
+| `--unique` | Nein | Aus | Gibt nur die eindeutigen Partnernamen ohne Anzahl/Summe aus. |
+| `--partner <TEXT>` | Nein | – | Case-insensitive Teilstring-Suche in `empfaenger`/`auftraggeber`; gibt die passenden Einzelbuchungen inkl. Summe aus. |
+| `--export <PFAD>` | Nein | – | Exportiert die Partnerliste (`.csv` bzw. Textliste bei `--unique`) oder die gefundenen Einzelbuchungen als CSV. |
+
+---
+
+## 9. Flexible Ad-hoc-Abfragen (`src.query`)
+
+Mit `src/query.py` lassen sich konsolidierte `*_transactions.csv`-Dateien (sowie kompatible manuelle CSVs wie `data/manual/bargeld.csv`) flexibel filtern, gruppieren, sortieren und als `.csv` oder `.xlsx` exportieren:
+
+```bash
+cd /home/install/dev/konto_auswertung
+
+# Monatsübersicht 2024 ohne interne Umbuchungen
+python3 -m src.query --input data/processed/eh --jahr 2024 --ohne-umbuchungen --group-by monat
+
+# Top-10-Partner nach Ausgabenhöhe im Jahr 2024 inkl. Excel-Export
+python3 -m src.query --input data/processed/eh --jahr 2024 --nur-ausgaben \
+  --ohne-umbuchungen --group-by partner --sort betrag --limit 10 \
+  --export output/top10_partner_2024.xlsx
+
+# Textsuche mit Ausschlussbegriff und Mindestbetrag
+python3 -m src.query --input data/processed/eh --suche rewe edeka --ohne getraenke --min-abs 50
+
+# Bankdaten und manuelle Bargeld-Datei gemeinsam abfragen
+python3 -m src.query --input data/processed/eh data/manual/bargeld.csv --monat 2024-03
+```
+
+| Option | Beschreibung |
+|---|---|
+| `--input <PFAD ...>` *(Pflicht)* | Eine oder mehrere `*_transactions.csv`-Dateien (oder kompatible CSVs) bzw. Ordner. |
+| `--jahr <YYYY>` / `--monat <YYYY-MM>` | Filter nach Buchungsjahr bzw. Monat. |
+| `--von <YYYY-MM-DD>` / `--bis <YYYY-MM-DD>` | Filter nach Datumsbereich (inklusiv). |
+| `--suche <BEGRIFF ...>` / `--suche-und` | Textsuche über Partner, Empfänger, Auftraggeber, Verwendungszweck, Vorgang, Kategorie und Kontoname (standardmäßig ODER, mit `--suche-und` UND). |
+| `--ohne <BEGRIFF ...>` (Alias `--exclude`) | Schließt Buchungen aus, die einen der Begriffe enthalten. |
+| `--ohne-umbuchungen` | Blendet interne Überträge (eigene IBANs und Umbuchungs-Schlagwörter) aus. |
+| `--partner <TEXT>` / `--regex <MUSTER>` | Teilstring-Suche nach Partner bzw. regulärer Ausdruck (case-insensitive). |
+| `--nur-ausgaben` / `--nur-einnahmen` | Filter auf Ausgaben (`< 0`) oder Einnahmen (`> 0`). |
+| `--min-abs <EUR>` / `--betrag-min <EUR>` / `--betrag-max <EUR>` | Filter nach Absolutbetrag bzw. signierter Betragsspanne. |
+| `--konto <TEXT>` | Filter nach Teil der IBAN oder des Kontonamens. |
+| `--group-by {monat,jahr,partner,konto,vorgang}` | Gruppierte Auswertung (Anzahl, Einnahmen, Ausgaben, Netto je Gruppe). |
+| `--sort {datum,betrag,betrag-abs,anzahl,netto,gruppe}` | Sortierung der Einzelbuchungen oder Gruppen. |
+| `--limit <N>` | Begrenzt die Ausgabe (und den Export) auf die ersten `N` Zeilen (z. B. Top-N). |
+| `--export <PFAD>` | Exportiert das Ergebnis als `.csv` oder `.xlsx`. |
+
+---
+
+## 10. Tests ausführen
+
+Zur Überprüfung von Parser, Deduplizierung, Lückenerkennung, Kontenaufteilung, Steuer-Filter, Skateboard und Query:
 
 ```bash
 cd /home/install/dev/konto_auswertung
