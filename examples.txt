@@ -1,0 +1,15 @@
+  393  python3 -m src.cli --input /mnt/synology/Erwin/de.h19.csv.parser.bank/csv_Ende_26/eh --output-dir data/processed/eh
+  398  python3 -m src.cli --input /mnt/synology/Erwin/de.h19.csv.parser.bank/csv_Ende_26/eh --output-dir data/processed/eh
+  400  python3 -m src.skateboard --input data/processed/eh
+  403  python3 -m src.skateboard --input data/processed/eh --jahr 2024 --unique
+  404  python3 -m src.skateboard --input data/processed/eh --jahr 2025 --unique
+  405  python3 -m src.skateboard --input data/processed/eh --jahr 2026 --unique
+  406  python3 -m src.skateboard --input data/processed/eh --partner Scheuring
+  407  python3 -m src.skateboard --input data/processed/eh --unique
+  408  python3 -m src.skateboard --input data/processed/eh --unique | grep Wiegand
+  409  python3 -m src.skateboard --input data/processed/eh --unique | grep Christoph
+  410  python3 -m src.skateboard --input data/processed/eh --partner Scheuring
+  411  python3 -m src.skateboard --input data/processed/eh --jahr 2026 --unique
+  508  history | grep python | src
+  509  history | grep python | grep src
+  510  history | grep python | grep src > examples.txt
